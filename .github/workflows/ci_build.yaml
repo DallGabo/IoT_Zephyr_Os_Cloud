@@ -2,6 +2,8 @@ name: CI Build (push)
 
 on:
   push:
+    paths:
+      - "Source/**"
 
 jobs:
   build:
