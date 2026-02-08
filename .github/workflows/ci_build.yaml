@@ -18,6 +18,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Fontos: minél előbb szabadíts helyet
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/lib/android
+
       - name: Install system dependencies
         run: |
           sudo apt-get update
@@ -31,16 +38,16 @@ jobs:
           pip3 install --user west
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-      - name: Cache Zephyr workspace + Zephyr cache
+      # Cache: Zephyr download cache
+      - name: Cache Zephyr cache
         uses: actions/cache@v4
         with:
-          path: |
-            zephyr_ws
-            ~/.cache/zephyr
-          key: zephyr-ws-${{ runner.os }}-v1
+          path: ~/.cache/zephyr
+          key: zephyr-cache-${{ runner.os }}-v1
           restore-keys: |
-            zephyr-ws-${{ runner.os }}-
+            zephyr-cache-${{ runner.os }}-
 
+      # Cache: Zephyr SDK
       - name: Cache Zephyr SDK
         uses: actions/cache@v4
         with:
@@ -57,7 +64,6 @@ jobs:
           if [ ! -d "${ZEPHYR_SDK_INSTALL_DIR}" ]; then
             wget -q "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v${ZEPHYR_SDK_VERSION}/zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64.tar.xz"
             tar -xf "zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64.tar.xz"
-            # NINCS mv: a kicsomagolt mappa neve pont zephyr-sdk-${ZEPHYR_SDK_VERSION}
           fi
 
           "${ZEPHYR_SDK_INSTALL_DIR}/setup.sh" -t arm-zephyr-eabi -h
@@ -70,6 +76,11 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-${{ github.ref }}-
             ccache-${{ runner.os }}-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=200M
+          ccache --set-config=compression=true
 
       - name: Initialize / update Zephyr workspace (upstream)
         run: |
