@@ -2,21 +2,37 @@ name: PR Build (required)
 
 on:
   pull_request:
-    branches:
-      - main
+    branches: [ main ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Zephyr project
-        uses: zephyrproject-rtos/action-zephyr-setup@v1
-        with:
-          app-path: Source
-          toolchains: arm-zephyr-eabi
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build gperf ccache dfu-util device-tree-compiler wget \
+            python3-pip python3-setuptools python3-wheel xz-utils file make gcc \
+            git
 
-      - name: Build (DISCO-L475-IOT1)
-        run: west build -b disco_l475_iot1 Source -p always
+      - name: Install west
+        run: |
+          pip3 install --user west
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Initialize Zephyr workspace (upstream)
+        run: |
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr main zephyr_ws
+          cd zephyr_ws
+          west update
+          west zephyr-export
+          pip3 install --user -r zephyr/scripts/requirements.txt
+
+      - name: Build app (DISCO-L475-IOT1)
+        run: |
+          cd zephyr_ws
+          west build -b disco_l475_iot1 ../Source -p always
