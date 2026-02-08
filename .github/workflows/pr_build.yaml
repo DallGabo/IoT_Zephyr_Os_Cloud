@@ -3,10 +3,17 @@ name: PR Build (required)
 on:
   pull_request:
     branches: [ main ]
+    paths:
+      - "Source/**"
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
+    env:
+      ZEPHYR_BASE: ${{ github.workspace }}/zephyr_ws/zephyr
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,9 +31,36 @@ jobs:
           pip3 install --user west
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-      - name: Initialize Zephyr workspace (upstream)
+      - name: Setup Zephyr toolchain (ARM)
+        uses: zephyrproject-rtos/action-zephyr-setup@v1
+        with:
+          toolchains: arm-zephyr-eabi
+
+      - name: Cache Zephyr workspace + Zephyr cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            zephyr_ws
+            ~/.cache/zephyr
+          key: zephyr-ws-${{ runner.os }}-v1
+          restore-keys: |
+            zephyr-ws-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ runner.os }}-${{ github.ref }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ github.ref }}-
+            ccache-${{ runner.os }}-
+
+      - name: Initialize / update Zephyr workspace (upstream)
         run: |
-          west init -m https://github.com/zephyrproject-rtos/zephyr --mr main zephyr_ws
+          if [ ! -d "zephyr_ws/.west" ]; then
+            west init -m https://github.com/zephyrproject-rtos/zephyr --mr main zephyr_ws
+          fi
+
           cd zephyr_ws
           west update
           west zephyr-export
@@ -35,4 +69,19 @@ jobs:
       - name: Build app (DISCO-L475-IOT1)
         run: |
           cd zephyr_ws
-          west build -b disco_l475_iot1 ../Source -p always
+          export USE_CCACHE=1
+          west build -b disco_l475_iot1 ../Source -p always 2>&1 | tee build.log
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-disco_l475_iot1-${{ github.sha }}
+          path: |
+            zephyr_ws/build.log
+            zephyr_ws/build/zephyr/zephyr.hex
+            zephyr_ws/build/zephyr/zephyr.bin
+            zephyr_ws/build/zephyr/zephyr.elf
+            zephyr_ws/build/zephyr/zephyr.map
+            zephyr_ws/build/compile_commands.json
+          if-no-files-found: warn
