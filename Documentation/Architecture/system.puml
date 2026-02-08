@@ -1,0 +1,44 @@
+@startuml
+hide stereotypes
+skinparam backgroundColor transparent
+!include ../plantuml/C4/C4.puml
+!include ../plantuml/C4/C4_Container.puml
+
+LAYOUT_TOP_DOWN()
+title High-level system design
+
+' --- Device boundary ---
+System_Boundary(device, "IoT Device (DISCO-L475 + Zephyr OS)") {
+  Container(app, "Zephyr Application", "C / Zephyr RTOS", "State machine, timing, telemetria payload preparation, error handling, driver integration")
+  Container(sensor, "Sensor Subsystem", "Zephyr sensor API + drivers", "HTS221/LPS22HB")
+  Container(net, "Networking + TLS", "Zephyr net stack + mbedTLS", "Wi-Fi, TCP/IP, DNS/DHCP, TLS")
+  Container(mqtt, "MQTT Client", "Zephyr MQTT client")
+}
+
+' --- Network boundary ---
+System_Boundary(Network, "Network, external system"){
+System_Ext(ap, "Wi-Fi AP / Router", "Network connection")
+System_Ext(inet, "Internet", "IP network")
+}
+' --- Cloud boundary ---
+System_Boundary(cloud, "Cloud") {
+  Container(broker, "MQTT Broker", "Mosquitto / managed broker", "Telemetry message receiver")
+  Container(proc, "Processing / Ingest", "Node-RED / Service / Function", "Validation, transformation, routing to DB")
+  ContainerDb(db, "Time-series Database", "InfluxDB / TimescaleDB", "Telemetrics storage")
+  Container(dash, "Dashboard", "Grafana / Web UI", "Visualisation, graphs, alerts")
+}
+
+Rel(sensor, app, "Measured values", "Zephyr sensor API")
+Rel(app, mqtt, "Payload generation and publish", "JSON/CBOR")
+Rel(net, mqtt, "Transport", "TCP/TLS")
+
+Rel(mqtt, ap, "Wi-Fi", "802.11")
+Rel(ap, inet, "Routing", "IP")
+Rel(inet, broker, "MQTT over TLS", "TCP/TLS")
+
+Rel(broker, proc, "Message forwarding", "MQTT subscription")
+Rel(proc, db, "Data write", "HTTP/line protocol/SQL")
+Rel(dash, db, "DB query")
+Rel(dash, proc, "Opc.: Event alerts", "HTTP/Webhook")
+
+@enduml

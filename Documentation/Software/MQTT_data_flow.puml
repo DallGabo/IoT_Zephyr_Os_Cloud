@@ -1,0 +1,34 @@
+@startuml
+title Sensor -> MQTT data flow using message queue
+
+partition "sensor_thread" {
+  start
+  :wait sample_period;
+  :read HTS221;
+  :read LPS22HB;
+  :build telemetry_sample;
+  if (msgq has space?) then (yes)
+    :k_msgq_put(sample);
+  else (no)
+    :log WARN (queue full);
+    :drop sample;
+  endif
+  stop
+}
+
+partition "k_msgq" {
+}
+
+partition "mqtt_thread" {
+  start
+  :k_msgq_get(sample);
+  :build payload;
+  :mqtt publish;
+  if (publish ok?) then (yes)
+    :continue;
+  else (no)
+    :handle reconnect;
+  endif
+  stop
+}
+@enduml

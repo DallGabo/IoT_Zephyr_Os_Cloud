@@ -1,0 +1,44 @@
+@startuml
+title sensor_thread activity (HTS221 + LPS22HB, periodic)
+
+start
+:Thread start;
+:Load sample_period (e.g., 2s);
+:Bind HTS221;
+:Bind LPS22HB;
+
+if (HTS221 ready?) then (yes)
+  :HTS221 available;
+else (no)
+  :Mark HTS221 unavailable;
+endif
+
+if (LPS22HB ready?) then (yes)
+  :LPS22HB available;
+else (no)
+  :Mark LPS22HB unavailable;
+endif
+
+if (any sensor available?) then (yes)
+  :state = RUNNING or DEGRADED;
+else (no)
+  :state = ERROR;
+endif
+
+while (state != ERROR)
+  :t = uptime_ms;
+  if (HTS221 available?) then (yes)
+    :sample HTS221 (temp, RH);
+  endif
+  if (LPS22HB available?) then (yes)
+    :sample LPS22HB (pressure);
+  endif
+  :build sample struct\n(valid_mask, seq, t, values);
+  :publish sample to system\n(now: log; later: queue);
+
+  :sleep(sample_period);
+endwhile
+
+:Log sensor thread ERROR;
+stop
+@enduml
