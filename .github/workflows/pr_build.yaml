@@ -1,0 +1,22 @@
+name: PR Build (required)
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Zephyr project
+        uses: zephyrproject-rtos/action-zephyr-setup@v1
+        with:
+          app-path: Source
+          toolchains: arm-zephyr-eabi
+
+      - name: Build (DISCO-L475-IOT1)
+        run: west build -b disco_l475_iot1 Source -p always
