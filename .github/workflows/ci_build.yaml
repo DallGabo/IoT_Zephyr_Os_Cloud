@@ -2,8 +2,6 @@ name: CI Build (push)
 
 on:
   push:
-    paths:
-      - "Source/**"
 
 jobs:
   build:
@@ -11,6 +9,10 @@ jobs:
 
     env:
       ZEPHYR_BASE: ${{ github.workspace }}/zephyr_ws/zephyr
+      ZEPHYR_TOOLCHAIN_VARIANT: zephyr
+      ZEPHYR_SDK_VERSION: 0.17.2
+      ZEPHYR_SDK_INSTALL_DIR: ${{ github.workspace }}/_toolchains/zephyr-sdk-0.17.2
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
 
     steps:
       - name: Checkout repository
@@ -29,21 +31,46 @@ jobs:
           pip3 install --user west
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-      - name: Setup Zephyr toolchain (ARM)
-        uses: zephyrproject-rtos/action-zephyr-setup@v1
-        with:
-          toolchains: arm-zephyr-eabi
-
-      # CACHE: Zephyr modules + Zephyr cache
       - name: Cache Zephyr workspace + Zephyr cache
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/zephyr
             zephyr_ws
+            ~/.cache/zephyr
           key: zephyr-ws-${{ runner.os }}-v1
           restore-keys: |
             zephyr-ws-${{ runner.os }}-
+
+      - name: Cache Zephyr SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/_toolchains
+          key: zephyr-sdk-${{ runner.os }}-${{ env.ZEPHYR_SDK_VERSION }}
+          restore-keys: |
+            zephyr-sdk-${{ runner.os }}-
+
+      - name: Install Zephyr SDK (if not cached)
+        run: |
+          mkdir -p "${{ github.workspace }}/_toolchains"
+          if [ ! -d "${ZEPHYR_SDK_INSTALL_DIR}" ]; then
+            cd "${{ github.workspace }}/_toolchains"
+            wget -q "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v${ZEPHYR_SDK_VERSION}/zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64.tar.xz"
+            tar -xf "zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64.tar.xz"
+            mv "zephyr-sdk-${ZEPHYR_SDK_VERSION}" "${ZEPHYR_SDK_INSTALL_DIR}"
+            "${ZEPHYR_SDK_INSTALL_DIR}/setup.sh" -t arm-zephyr-eabi -h
+          fi
+        # Zephyr SDK telepítés és setup.sh használat tipikusan így történik.
+        # (A Zephyr SDK release oldal + doksi alapján.) 
+        # Lásd hivatkozások lent. :contentReference[oaicite:2]{index=2}
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ runner.os }}-${{ github.ref }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ github.ref }}-
+            ccache-${{ runner.os }}-
 
       - name: Initialize / update Zephyr workspace (upstream)
         run: |
@@ -56,20 +83,9 @@ jobs:
           west zephyr-export
           pip3 install --user -r zephyr/scripts/requirements.txt
 
-      # CACHE: ccache
-      - name: Cache ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ccache
-          key: ccache-${{ runner.os }}-${{ github.ref }}-${{ github.sha }}
-          restore-keys: |
-            ccache-${{ runner.os }}-${{ github.ref }}-
-            ccache-${{ runner.os }}-
-
       - name: Build app (DISCO-L475-IOT1)
         run: |
           cd zephyr_ws
-          export CCACHE_DIR=~/.cache/ccache
           export USE_CCACHE=1
           west build -b disco_l475_iot1 ../Source -p always 2>&1 | tee build.log
 
@@ -85,4 +101,5 @@ jobs:
             zephyr_ws/build/zephyr/zephyr.elf
             zephyr_ws/build/zephyr/zephyr.map
             zephyr_ws/build/compile_commands.json
+            zephyr_ws/build/zephyr/.config
           if-no-files-found: warn
