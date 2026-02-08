@@ -13,6 +13,7 @@ int main(void)
 {
     if(device_state == DEVICE_STATE_BOOT)
     {
+        // Simulate boot process
         LOG_INF("Device is booting up... %d", device_state);
         device_state = DEVICE_STATE_INIT;
         // Simulate initialization delay
