@@ -106,7 +106,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: zephyr-disco_l475_iot1-${{ github.sha }}
+          name: zephyr-disco_l475_iot1-pr${{ github.event.pull_request.number }}-${{ github.sha }}
           path: |
             zephyr_ws/build.log
             zephyr_ws/build/zephyr/zephyr.hex
