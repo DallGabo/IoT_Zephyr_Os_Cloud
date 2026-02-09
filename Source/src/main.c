@@ -3,6 +3,7 @@
 #include <zephyr/logging/log.h>
 
 #include <main.h>
+#include <sensor_thread.h>
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
@@ -19,6 +20,7 @@ int main(void)
         // Simulate initialization delay
         k_sleep(K_SECONDS(2));
         LOG_INF("Device initialization complete. %d", device_state);
+        sensor_thread_start(); 
         device_state = DEVICE_STATE_IDLE;
     }
     else
