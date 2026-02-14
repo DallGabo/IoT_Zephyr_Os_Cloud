@@ -1,44 +1,38 @@
 @startuml
-title sensor_thread activity (HTS221 + LPS22HB, periodic)
+skinparam backgroundColor transparent
+title Sensor thread
+
+skinparam monochrome true
+skinparam shadowing false
 
 start
+
 :Thread start;
-:Load sample_period (e.g., 2s);
-:Bind HTS221;
-:Bind LPS22HB;
+:sensor_driver_init();
 
-if (HTS221 ready?) then (yes)
-  :HTS221 available;
-else (no)
-  :Mark HTS221 unavailable;
-endif
+while (running?) is (yes)
 
-if (LPS22HB ready?) then (yes)
-  :LPS22HB available;
-else (no)
-  :Mark LPS22HB unavailable;
-endif
+  :Create local sensor_t sample;
+  :sample.seq = ++seq;
+  :sample.uptime_ms = k_uptime_get_32();
+  :sample.retry_count = 0;
 
-if (any sensor available?) then (yes)
-  :state = RUNNING or DEGRADED;
-else (no)
-  :state = ERROR;
-endif
+  :rc = sensor_driver_read(&sample);
 
-while (state != ERROR)
-  :t = uptime_ms;
-  if (HTS221 available?) then (yes)
-    :sample HTS221 (temp, RH);
+  if (rc == 0 and valid_mask != 0?) then (yes)
+    :k_msgq_put(sample, K_NO_WAIT);
+    if (queue full?) then (yes)
+      :LOG_WRN("Queue full - drop");
+    else (no)
+      :LOG_INF("Enqueued");
+    endif
+  else (no)
+    :LOG_WRN("Invalid sample - drop");
   endif
-  if (LPS22HB available?) then (yes)
-    :sample LPS22HB (pressure);
-  endif
-  :build sample struct\n(valid_mask, seq, t, values);
-  :publish sample to system\n(now: log; later: queue);
 
-  :sleep(sample_period);
+  :k_sleep(SENSOR_THREAD_PERIOD_MS);
+
 endwhile
 
-:Log sensor thread ERROR;
 stop
 @enduml

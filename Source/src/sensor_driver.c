@@ -122,11 +122,12 @@ int sensor_driver_read(sensor_t *data)
                 data->valid_mask |= SENSOR_PRESSURE_VALID;
             }
         }
-        if(data->valid_mask == 0)
-        {
-            LOG_ERR("Failed to read any valid sensor data");
-            return -EIO;
-        }
+    }
+    
+    if(data->valid_mask == 0)
+    {
+        LOG_ERR("Failed to read any valid sensor data");
+        return -EIO;
     }
     return 0;
 }
