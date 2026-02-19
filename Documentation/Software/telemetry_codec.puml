@@ -1,0 +1,40 @@
+@startuml
+title telemetry_encode_json() - Activity Diagram
+
+start
+:Check inputs\n(sample,out,out_size,out_len);
+if (any invalid?) then (yes)
+  :return E_NULL;
+  stop
+endif
+
+:pos=0;\nout[0]='\\0';
+
+:append "{";
+:append "seq";
+:append "uptime_ms";
+:append "valid_mask";
+
+if (TEMP valid?) then (yes)
+  :append "temperature_c = float";
+else (no)
+  :append "temperature_c = null";
+endif
+
+if (HUM valid?) then (yes)
+  :append "humidity_pct = float";
+else (no)
+  :append "humidity_pct = null";
+endif
+
+if (PRESS valid?) then (yes)
+  :append "pressure_hpa = float";
+else (no)
+  :append "pressure_hpa = null";
+endif
+
+:append "}";
+:set out_len = pos;
+:return OK;
+stop
+@enduml

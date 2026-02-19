@@ -1,0 +1,80 @@
+@startuml
+title MQTT Thread - Implementation Activity Diagram (TCP 1883)
+
+start
+
+:Init local vars\n(backoff_ms=1000, connected=false);
+:Prepare broker info\n(host=test.mosquitto.org, port=1883);
+:Init mqtt client struct\nmqtt_client_init(&client);
+:Configure client_id, buffers,\ncallbacks (evt_handler);
+
+repeat
+  :Check network ready?\n(optional net_mgmt flag);
+  if (Network ready?) then (yes)
+    :Set transport NON_SECURE\n(plain TCP);
+    :mqtt_connect(&client);
+    if (connect OK?) then (yes)
+      :connected=true;
+      :Reset backoff_ms=1000;
+      
+      while (connected?) is (true)
+        :k_msgq_get(telemetry_msgq,\nsample, timeout=200ms);
+        
+        if (sample received?) then (yes)
+          :Encode payload (JSON)\nfrom sensor_t;
+          
+          :publish_ok = mqtt_publish(QoS0);
+          
+          if (publish_ok?) then (yes)
+            :sample.retry_count = 0\n(optional);
+          else (no)
+            :sample.retry_count++;
+            if (retry_count < 2?) then (yes)
+              :k_sleep(150ms);
+              :Retry mqtt_publish(QoS0);
+              if (retry OK?) then (yes)
+                :// ok;
+              else (no)
+                :Drop sample;\ninc dropped_publish counter;
+              endif
+            else (no)
+              :Drop sample;\ninc dropped_publish counter;
+            endif
+          endif
+          
+        else (no)
+          :// no sample available;
+        endif
+        
+        :mqtt_input(&client);\n(handle incoming packets);
+        :mqtt_live(&client);\n(keepalive maintenance);
+        
+        if (MQTT disconnected?) then (yes)
+          :connected=false;
+        else (no)
+          :continue;
+        endif
+        
+        if (Network lost?) then (yes)
+          :connected=false;
+        else (no)
+        endif
+        
+      endwhile
+      
+      :mqtt_disconnect(&client)\n(best effort);
+      
+    else (no)
+      :connected=false;
+    endif
+    
+  else (no)
+    :connected=false;
+  endif
+
+  :k_sleep(backoff_ms);
+  :backoff_ms = min(backoff_ms*2, 30000);
+
+repeat while (true)
+
+@enduml

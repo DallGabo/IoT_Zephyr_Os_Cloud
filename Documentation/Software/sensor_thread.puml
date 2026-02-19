@@ -22,7 +22,13 @@ while (running?) is (yes)
   if (rc == 0 and valid_mask != 0?) then (yes)
     :k_msgq_put(sample, K_NO_WAIT);
     if (queue full?) then (yes)
-      :LOG_WRN("Queue full - drop");
+      :LOG_WRN("Queue full - drop oldest");
+      :Enqeue new sample;
+      if (Enqeue successful?) then (yes)
+        :LOG_INF("Enqueued");
+      else (no)
+        :LOG_WRN("Failed to enqueue even after dropping oldest");
+      endif
     else (no)
       :LOG_INF("Enqueued");
     endif
