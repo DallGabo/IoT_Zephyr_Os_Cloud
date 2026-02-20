@@ -118,7 +118,7 @@ int sensor_driver_read(sensor_t *data)
             }
             else
             {
-                data->pressure_hpa = (float)pressure_val.val1 + (float)pressure_val.val2 / 1000000.0f;
+                data->pressure_hpa = ((float)pressure_val.val1 + (float)pressure_val.val2 / 1000000.0f) * 10.0f;
                 data->valid_mask |= SENSOR_PRESSURE_VALID;
             }
         }

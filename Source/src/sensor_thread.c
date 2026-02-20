@@ -9,7 +9,7 @@
 LOG_MODULE_REGISTER(sensor_thread, LOG_LEVEL_INF);
 K_MSGQ_DEFINE(telemetry_msgq, sizeof(sensor_t), SENSOR_QUEUE_SIZE, 4);
 
-#define SENSOR_THREAD_STACK_SIZE    1024
+#define SENSOR_THREAD_STACK_SIZE    2048
 #define SENSOR_THREAD_PRIORITY      5
 #define SENSOR_THREAD_PERIOD_MS     2000
 #define SENSOR_QUEUE_TIMOUT         K_NO_WAIT
@@ -61,7 +61,7 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
         {
             rc = telemetry_encode_json(&sample, json_buffer, sizeof(json_buffer), &json_len);
             if(rc == 0)            {
-                LOG_INF("Encoded JSON: %s", json_len, json_buffer);
+                LOG_INF("Encoded JSON: %s", json_buffer);
             }
             else
             {
