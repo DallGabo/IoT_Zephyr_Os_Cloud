@@ -1,10 +1,13 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <stdio.h>
 
 #include "sensor_thread.h"
 #include "sensor_types.h"
 #include "sensor_driver.h"
+/* for devugging during development */
 #include "telemetry_codec.h"
+#include "mqtt_client_if.h"
 
 LOG_MODULE_REGISTER(sensor_thread, LOG_LEVEL_INF);
 K_MSGQ_DEFINE(telemetry_msgq, sizeof(sensor_t), SENSOR_QUEUE_SIZE, 4);
@@ -29,12 +32,32 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
 {
     sensor_driver_init();
 
+    /* Test IP resolution */
+    mqtt_client_if_ctx_t ctx = {
+    .host = "test.mosquitto.org",
+    .port = 1883
+    };
+
+    LOG_INF("Wait 5 seconds before testing DNS resolution...");
+    k_sleep(K_SECONDS(5));
+
+    int rc = mqtt_if_resolve_broker(&ctx);
+
+    if(rc == 0)
+    {
+        LOG_INF("DNS OK");
+    }
+    else
+    {
+        LOG_ERR("DNS FAIL: %d", rc);
+    }
+
     ARG_UNUSED(p1);
     ARG_UNUSED(p2);
     ARG_UNUSED(p3);
 
     int return_code = 0;
-    int rc = 0;
+    rc = 0;
     
     LOG_INF("Sensor thread started (period = %d ms)", SENSOR_THREAD_PERIOD_MS);
 
@@ -104,7 +127,7 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
 }
 
 int sensor_thread_start(void)
-{
+{    
     if(sensor_thread_started)
     {
         LOG_WRN("Sensor thread is already running.");
