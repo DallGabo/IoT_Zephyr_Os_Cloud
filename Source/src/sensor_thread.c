@@ -38,6 +38,7 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
     .port = 1883
     };
 
+    /*
     LOG_INF("Wait 5 seconds before testing DNS resolution...");
     k_sleep(K_SECONDS(5));
 
@@ -51,13 +52,13 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
     {
         LOG_ERR("DNS FAIL: %d", rc);
     }
-
+    */
     ARG_UNUSED(p1);
     ARG_UNUSED(p2);
     ARG_UNUSED(p3);
 
     int return_code = 0;
-    rc = 0;
+    int rc = 0;
     
     LOG_INF("Sensor thread started (period = %d ms)", SENSOR_THREAD_PERIOD_MS);
 
