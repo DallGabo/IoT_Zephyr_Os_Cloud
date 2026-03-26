@@ -6,11 +6,14 @@
 #include "main.h"
 #include "sensor_thread.h"
 #include "wifi_mgr.h"
+#include "mqtt_thread.h"
 #if __has_include("wifi_secrets.h")
 #include "wifi_secrets.h"
 #else
 #error "Missing wifi_secrets.h. Copy Source/include/wifi_secrets.h.example to Source/include/wifi_secrets.h and set credentials."
 #endif
+
+#include "tcp_probe.h"
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
@@ -48,6 +51,14 @@ int main(void)
             LOG_ERR("WiFi NOT READY rc=%d", rc);
         }
 
+        /* Start MQTT thread with 2 sec delay*/
+        k_sleep(K_SECONDS(2));
+        mqtt_thread_start();
+
+        //tcp_probe_start();
+        
+        /* Start sensor thread */
+
         sensor_thread_start(); 
         device_state = DEVICE_STATE_IDLE;
     }
@@ -62,7 +73,7 @@ int main(void)
         LOG_INF("Device is now idle. Starting heartbeat...");
         while(1)
         {
-            LOG_INF("Heartbeat: Device is alive.");
+            //LOG_INF("Heartbeat: Device is alive.");
             heartbeat_timer += HEARTBEAT_PERIOD_MS;
             k_sleep(K_SECONDS(5)); // Simulate heartbeat interval
         }

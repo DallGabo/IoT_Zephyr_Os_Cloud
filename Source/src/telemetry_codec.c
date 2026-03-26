@@ -60,19 +60,19 @@ int telemetry_encode_json(const sensor_t *sample, char *json_buffer, size_t buff
         return rc;
     }
 
-    rc = appendf(json_buffer, buffer_size, &pos, "\"seq\":%u,", sample->seq);
+    rc = appendf(json_buffer, buffer_size, &pos, "\"seq\":%u", sample->seq);
     if(rc)
     {
         return rc;
     }
 
-    rc = appendf(json_buffer, buffer_size, &pos, "\"uptime_ms\":%u,", sample->uptime_ms);
+    rc = appendf(json_buffer, buffer_size, &pos, ",\"uptime_ms\":%u", sample->uptime_ms);
     if(rc)
     {
         return rc;
     }
 
-    rc = appendf(json_buffer, buffer_size, &pos, "\"valid_mask\":%u,", sample->valid_mask);
+    rc = appendf(json_buffer, buffer_size, &pos, ",\"valid_mask\":%u", sample->valid_mask);
     if(rc)
     {
         return rc;
@@ -80,7 +80,7 @@ int telemetry_encode_json(const sensor_t *sample, char *json_buffer, size_t buff
 
     if(is_valid(sample->valid_mask, SENSOR_TEMP_VALID))
     {
-        rc = appendf(json_buffer, buffer_size, &pos, "\"temp\":%.2f,", sample->temperature_c);
+        rc = appendf(json_buffer, buffer_size, &pos, ",\"temp\":%.2f", sample->temperature_c);
         if(rc)
         {
             return rc;
@@ -89,7 +89,7 @@ int telemetry_encode_json(const sensor_t *sample, char *json_buffer, size_t buff
 
     if(is_valid(sample->valid_mask, SENSOR_HUMIDITY_VALID))
     {
-        rc = appendf(json_buffer, buffer_size, &pos, "\"humidity\":%.2f,", sample->humidity_pct);
+        rc = appendf(json_buffer, buffer_size, &pos, ",\"humidity\":%.2f", sample->humidity_pct);
         if(rc)
         {
             return rc;
@@ -98,7 +98,7 @@ int telemetry_encode_json(const sensor_t *sample, char *json_buffer, size_t buff
 
     if(is_valid(sample->valid_mask, SENSOR_PRESSURE_VALID))
     {
-        rc = appendf(json_buffer, buffer_size, &pos, "\"pressure\":%.2f", sample->pressure_hpa);
+        rc = appendf(json_buffer, buffer_size, &pos, ",\"pressure\":%.2f", sample->pressure_hpa);
         if(rc)
         {
             return rc;

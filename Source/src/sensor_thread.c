@@ -18,7 +18,7 @@ K_MSGQ_DEFINE(telemetry_msgq, sizeof(sensor_t), SENSOR_QUEUE_SIZE, 4);
 #define SENSOR_QUEUE_TIMOUT         K_NO_WAIT
 
 static uint32_t seq = 0u; // Global sequence number for sensor samples
-
+extern atomic_t g_mqtt_ready;
 
 static K_THREAD_STACK_DEFINE(sensor_thread_stack, SENSOR_THREAD_STACK_SIZE);
 static struct k_thread sensor_thread_data;
@@ -32,30 +32,15 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
 {
     sensor_driver_init();
 
-    /* Test IP resolution */
-    mqtt_client_if_ctx_t ctx = {
-    .host = "test.mosquitto.org",
-    .port = 1883
-    };
-
-    /*
-    LOG_INF("Wait 5 seconds before testing DNS resolution...");
-    k_sleep(K_SECONDS(5));
-
-    int rc = mqtt_if_resolve_broker(&ctx);
-
-    if(rc == 0)
-    {
-        LOG_INF("DNS OK");
-    }
-    else
-    {
-        LOG_ERR("DNS FAIL: %d", rc);
-    }
-    */
     ARG_UNUSED(p1);
     ARG_UNUSED(p2);
     ARG_UNUSED(p3);
+
+    while(!atomic_get(&g_mqtt_ready))
+    {
+        k_sleep(K_SECONDS(1));
+        continue;
+    }
 
     int return_code = 0;
     int rc = 0;
@@ -129,6 +114,7 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
 
 int sensor_thread_start(void)
 {    
+
     if(sensor_thread_started)
     {
         LOG_WRN("Sensor thread is already running.");
