@@ -13,7 +13,7 @@
 #error "Missing wifi_secrets.h. Copy Source/include/wifi_secrets.h.example to Source/include/wifi_secrets.h and set credentials."
 #endif
 
-#include "tcp_probe.h"
+//#include "tcp_probe.h"
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 

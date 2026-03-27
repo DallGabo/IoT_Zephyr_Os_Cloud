@@ -34,11 +34,28 @@ extern struct k_msgq telemetry_msgq;
 
 static void process_sensor_data(struct mqtt_client *client);
 static void mqtt_thread_entry(void *p1, void *p2, void *p3);
+static bool mqtt_ctx_connected(const mqtt_client_if_ctx_t *ctx);
 
 mqtt_thread_state_t mqtt_thread_state = MQTT_THREAD_WAIT_WIFI;
 
+static bool mqtt_ctx_connected(const mqtt_client_if_ctx_t *ctx)
+{
+    if((ctx == NULL) || (!ctx->is_connected) || (ctx->is_disconnected) || ctx->client.transport.tcp.sock < 0)
+    {
+        return false;
+    }
+
+    return true;
+}
+
 static void process_sensor_data(struct mqtt_client *client)
 {
+    /* No need to have sensor readout if mqtt is not connected*/
+    if (!ctx.is_connected || ctx.is_disconnected || ctx.client.transport.tcp.sock < 0)
+    {
+        return;
+    }
+
     sensor_t sample;
     int rc;
 
@@ -146,6 +163,7 @@ static void mqtt_thread_entry(void *p1, void *p2, void *p3)
                 LOG_INF("Connecting to MQTT broker...");
                 ctx.is_connected = false;
                 ctx.is_disconnected = false;
+                ctx.client.transport.tcp.sock = -1;
                 
                 rc = mqtt_if_connect(&ctx);
                 if (rc == 0)
@@ -173,6 +191,7 @@ static void mqtt_thread_entry(void *p1, void *p2, void *p3)
                                 mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
                             } else if (ctx.is_connected) {
                                 LOG_INF("MQTT connect request accepted (CONNACK)");
+                                k_sleep(K_SECONDS(1));
                                 mqtt_thread_state = MQTT_THREAD_STATE_ONLINE;
                             } else if (ctx.is_disconnected) {
                                 LOG_ERR("MQTT broker closed connection before CONNACK");
@@ -194,59 +213,82 @@ static void mqtt_thread_entry(void *p1, void *p2, void *p3)
                 }
                 break;
 
-                case MQTT_THREAD_STATE_ONLINE:
-                    atomic_set(&g_mqtt_ready, 1);
+            case MQTT_THREAD_STATE_ONLINE:
+                atomic_set(&g_mqtt_ready, 1);
 
-                    struct zsock_pollfd fds[1];
-                    fds[0].fd = ctx.client.transport.tcp.sock;
-                    fds[0].events = ZSOCK_POLLIN;
-                    fds[0].revents = 0;
+                struct zsock_pollfd fds[1];
+                fds[0].fd = ctx.client.transport.tcp.sock;
+                fds[0].events = ZSOCK_POLLIN;
+                fds[0].revents = 0;
 
-                    int poll_rc = zsock_poll(fds, 1, 100);
+                int poll_rc = zsock_poll(fds, 1, 100);
 
-                    if (poll_rc < 0) {
-                        LOG_WRN("poll failed in ONLINE: %d, ignoring this cycle", errno);
-                    } else if (poll_rc > 0) {
-                        if (fds[0].revents & ZSOCK_POLLIN) {
-                            int in_rc = mqtt_input(&ctx.client);
-                            if (in_rc != 0 && in_rc != -EAGAIN) {
-                                LOG_WRN("mqtt_input failed in ONLINE: %d", in_rc);
-                                mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
-                                break;
-                            }
-                        }
+                if (poll_rc < 0) {
+                    if (errno == ETIMEDOUT || errno == EAGAIN) {
+                        poll_rc = 0;
+                    } else {
+                        LOG_WRN("poll failed in ONLINE: errno=%d sock=%d",
+                                errno, ctx.client.transport.tcp.sock);
+                        mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
+                        break;
+                    }
+                }
 
-                        if (fds[0].revents & (ZSOCK_POLLHUP | ZSOCK_POLLERR | ZSOCK_POLLNVAL)) {
-                            LOG_WRN("socket closed/error in ONLINE: revents=0x%x", fds[0].revents);
+                if (poll_rc > 0) {
+                    LOG_INF("ONLINE poll revents=0x%x", fds[0].revents);
+
+                    if (fds[0].revents & (ZSOCK_POLLHUP | ZSOCK_POLLERR | ZSOCK_POLLNVAL)) {
+                        LOG_WRN("socket closed/error in ONLINE: revents=0x%x", fds[0].revents);
+                        mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
+                        break;
+                    }
+
+                    if (fds[0].revents & ZSOCK_POLLIN) {
+                        int in_rc = mqtt_input(&ctx.client);
+                        if (in_rc != 0 && in_rc != -EAGAIN) {
+                            LOG_WRN("mqtt_input failed in ONLINE: %d", in_rc);
                             mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
                             break;
                         }
                     }
+                }
 
-                    if (ctx.is_disconnected || !ctx.is_connected) {
-                        LOG_WRN("MQTT no longer connected in ONLINE");
-                        mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
-                        break;
-                    }
-
-                    int live_rc = mqtt_live(&ctx.client);
-                    if (live_rc != 0 && live_rc != -EAGAIN) {
-                        LOG_WRN("mqtt_live failed: %d", live_rc);
-                        mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
-                        break;
-                    }
-
-                    process_sensor_data(&ctx.client);
-
-                    k_sleep(K_MSEC(200));
+                if (ctx.is_disconnected || !ctx.is_connected) {
+                    LOG_WRN("MQTT no longer connected in ONLINE");
+                    mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
                     break;
+                }
+
+                int live_rc = mqtt_live(&ctx.client);
+                if (live_rc != 0 && live_rc != -EAGAIN) {
+                    LOG_WRN("mqtt_live failed: %d", live_rc);
+                    mqtt_thread_state = MQTT_THREAD_STATE_BACKOFF;
+                    break;
+                }
+
+                process_sensor_data(&ctx.client);
+                k_sleep(K_MSEC(200));
+                break;
 
             case MQTT_THREAD_STATE_BACKOFF:
                 atomic_set(&g_mqtt_ready, 0);
-                mqtt_if_disconnect(&ctx);
+
+                if (mqtt_ctx_connected(&ctx)) {
+                    int disc_rc = mqtt_if_disconnect(&ctx);
+                    if (disc_rc != 0) {
+                        LOG_WRN("mqtt_if_disconnect failed in BACKOFF: %d", disc_rc);
+                    }
+                } else {
+                    LOG_DBG("Skipping mqtt_if_disconnect in BACKOFF: no active MQTT connection");
+                }
+
+                ctx.is_connected = false;
+                ctx.is_disconnected = true;
+                ctx.client.transport.tcp.sock = -1;
+
                 LOG_WRN("MQTT thread in backoff state, retrying...");
                 k_sleep(K_MSEC(MQTT_BACKOFF_MS));
-                mqtt_thread_state = MQTT_THREAD_WAIT_WIFI; // Retry from wait for wifi step
+                mqtt_thread_state = MQTT_THREAD_WAIT_WIFI;
                 break;
 
             default:

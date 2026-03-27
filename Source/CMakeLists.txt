@@ -15,5 +15,4 @@ target_sources(app PRIVATE
     src/mqtt_client_if.c
     src/mqtt_thread.c
     src/wifi_mgr.c
-    src/tcp_probe.c
 )

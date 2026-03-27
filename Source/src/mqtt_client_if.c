@@ -5,10 +5,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/byteorder.h>
 
 #include "mqtt_client_if.h"
 
 LOG_MODULE_REGISTER(mqtt_client_if, LOG_LEVEL_INF);
+
+static void mqtt_if_evt_handler(struct mqtt_client *client, const struct mqtt_evt *evt);
+static int mqtt_encode_remaining_length(uint8_t *buf, size_t buf_size, size_t length);
+static int mqtt_send_all(int sock, const uint8_t *buf, size_t len);
 
 static void mqtt_if_evt_handler(struct mqtt_client *client, const struct mqtt_evt *evt)
 {
@@ -41,6 +46,48 @@ static void mqtt_if_evt_handler(struct mqtt_client *client, const struct mqtt_ev
             LOG_DBG("MQTT event: type=%d result=%d", evt->type, evt->result);
             break;
     }
+}
+
+static int mqtt_encode_remaining_length(uint8_t *buf, size_t buf_size, size_t len)
+{
+    size_t i = 0;
+
+    do {
+        if (i >= buf_size) {
+            return -ENOMEM;
+        }
+
+        uint8_t byte = len % 128U;
+        len /= 128U;
+
+        if (len > 0U) {
+            byte |= 0x80U;
+        }
+
+        buf[i++] = byte;
+    } while (len > 0U);
+
+    return (int)i;
+}
+
+static int mqtt_send_all(int sock, const uint8_t *buf, size_t len)
+{
+    size_t sent_total = 0;
+
+    while (sent_total < len) {
+        int rc = zsock_send(sock, buf + sent_total, len - sent_total, 0);
+        if (rc < 0) {
+            return -errno;
+        }
+
+        if (rc == 0) {
+            return -ECONNRESET;
+        }
+
+        sent_total += (size_t)rc;
+    }
+
+    return 0;
 }
 
 int mqtt_if_init(mqtt_client_if_ctx_t *ctx, const char *client_id)
@@ -198,33 +245,90 @@ int mqtt_if_resolve_broker(mqtt_client_if_ctx_t *ctx)
 
     return 0;
 }
-
+/*
+ * Workaround:
+ * Zephyr mqtt_publish() path caused transport write failure (-95/EOPNOTSUPP)
+ * on this board/socket backend. Therefore QoS0 PUBLISH is built manually
+ * and sent with a single zsock_send().
+ */
 int mqtt_if_publish(mqtt_client_if_ctx_t *ctx, const char *topic, const void *payload, size_t payload_len)
 {
-    if (ctx == NULL || topic == NULL || payload == NULL)
-    {
+    if (ctx == NULL || topic == NULL || payload == NULL) {
         LOG_ERR("mqtt_if_publish: invalid arguments");
         return -EINVAL;
     }
 
-    struct mqtt_publish_param param = {
-        .message.topic.qos = MQTT_QOS_0_AT_MOST_ONCE,  // Vissza QoS 0-ra
-        .message.topic.topic.utf8 = (uint8_t *)topic,
-        .message.topic.topic.size = strlen(topic),
-        .message.payload.data = (uint8_t *)payload,
-        .message.payload.len = payload_len,
-        .message_id = 0, // QoS 0 esetén nem szükséges
-        .dup_flag = 0,
-        .retain_flag = 0,
-    };
+    if (!ctx->is_connected || ctx->is_disconnected) {
+        LOG_ERR("mqtt_if_publish: MQTT not connected");
+        return -ENOTCONN;
+    }
 
-    int rc = mqtt_publish(&ctx->client, &param);
-    if (rc != 0)
-    {
-        LOG_ERR("mqtt_publish failed: %d", rc);
+    if (ctx->client.transport.tcp.sock < 0) {
+        LOG_ERR("mqtt_if_publish: invalid socket");
+        return -ENOTCONN;
+    }
+
+    const size_t topic_len = strlen(topic);
+    if (topic_len > UINT16_MAX) {
+        LOG_ERR("mqtt_if_publish: topic too long");
+        return -EINVAL;
+    }
+
+    /*
+     * MQTT 3.1.1 QoS0 PUBLISH packet:
+     *  byte1: 0x30
+     *  rem_len: variable length
+     *  topic length: 2 bytes
+     *  topic bytes
+     *  payload bytes
+     */
+    const size_t variable_header_len = 2U + topic_len;
+    const size_t remaining_len = variable_header_len + payload_len;
+
+    uint8_t rem_len_buf[4];
+    int rem_len_bytes = mqtt_encode_remaining_length(rem_len_buf, sizeof(rem_len_buf), remaining_len);
+    if (rem_len_bytes < 0) {
+        LOG_ERR("mqtt_if_publish: failed to encode remaining length");
+        return rem_len_bytes;
+    }
+
+    const size_t total_len = 1U + (size_t)rem_len_bytes + remaining_len;
+
+    if (total_len > sizeof(ctx->tx_buf)) {
+        LOG_ERR("mqtt_if_publish: packet too large (%u bytes, tx_buf=%u)",
+                (unsigned int)total_len,
+                (unsigned int)sizeof(ctx->tx_buf));
+        return -ENOMEM;
+    }
+
+    uint8_t *p = ctx->tx_buf;
+
+    /* Fixed header */
+    *p++ = 0x30U;
+
+    /* Remaining length */
+    memcpy(p, rem_len_buf, (size_t)rem_len_bytes);
+    p += rem_len_bytes;
+
+    /* Topic length (big endian) */
+    sys_put_be16((uint16_t)topic_len, p);
+    p += 2;
+
+    /* Topic */
+    memcpy(p, topic, topic_len);
+    p += topic_len;
+
+    /* Payload */
+    memcpy(p, payload, payload_len);
+    p += payload_len;
+
+    int rc = mqtt_send_all(ctx->client.transport.tcp.sock, ctx->tx_buf, total_len);
+    if (rc != 0) {
+        LOG_ERR("mqtt_if_publish raw send failed: %d", rc);
         return rc;
     }
 
-    LOG_INF("Published %u bytes to topic '%s'", payload_len, topic);
+    LOG_INF("Published seq payload to topic '%s'", topic);
+
     return 0;
 }
