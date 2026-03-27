@@ -1,44 +1,71 @@
 @startuml
-skinparam backgroundColor transparent
-title Sensor thread
+title sensor_thread.c
 
-skinparam monochrome true
-skinparam shadowing false
+skinparam backgroundColor transparent
 
 start
+:sensor_thread_start();
+
+if (already started?) then (yes)
+  :LOG_WRN("already running");
+  :return 0;
+  stop
+endif
+
+:k_thread_create(... sensor_thread_entry ...);
+:thread name = "sensor";
 
 :Thread start;
 :sensor_driver_init();
 
-while (running?) is (yes)
+while (g_mqtt_ready == 0)
+  :k_sleep(1 s);
+endwhile
 
+:LOG_INF("Sensor thread started");
+
+repeat
   :Create local sensor_t sample;
   :sample.seq = ++seq;
   :sample.uptime_ms = k_uptime_get_32();
   :sample.retry_count = 0;
 
-  :rc = sensor_driver_read(&sample);
+  :return_code = sensor_driver_read(&sample);
 
-  if (rc == 0 and valid_mask != 0?) then (yes)
-    :k_msgq_put(sample, K_NO_WAIT);
-    if (queue full?) then (yes)
+  if (return_code == SENSOR_OK\nés valid_mask != 0?) then (yes)
+    :telemetry_encode_json(&sample,...);
+    if (JSON encode OK?) then (yes)
+      :LOG_INF("Encoded JSON");
+    else (no)
+      :LOG_ERR("encode failed");
+    endif
+
+    :rc = k_msgq_put(sample, K_NO_WAIT);
+
+    if (rc == 0?) then (yes)
+      :LOG_INF("Enqueued");
+    elseif (rc == -EAGAIN?) then (yes)
       :LOG_WRN("Queue full - drop oldest");
-      :Enqeue new sample;
-      if (Enqeue successful?) then (yes)
-        :LOG_INF("Enqueued");
-      else (no)
-        :LOG_WRN("Failed to enqueue even after dropping oldest");
+      :k_msgq_get(oldest, K_NO_WAIT);
+      if (oldest removed?) then (yes)
+        :k_msgq_put(new sample, K_NO_WAIT);
+        if (sikeres?) then (yes)
+          :LOG_INF("Enqueued after dropping oldest");
+        else (no)
+          :LOG_ERR("enqueue failed after drop");
+        endif
       endif
     else (no)
-      :LOG_INF("Enqueued");
+      :LOG_ERR("unknown enqueue error");
     endif
+
   else (no)
-    :LOG_WRN("Invalid sample - drop");
+    :invalid / unreadable sample;
   endif
 
   :k_sleep(SENSOR_THREAD_PERIOD_MS);
 
-endwhile
+repeat while (1)
 
 stop
 @enduml

@@ -1,0 +1,115 @@
+@startuml
+title mqtt_client_if.c
+
+skinparam backgroundColor transparent
+
+start
+
+partition "mqtt_if_init(ctx, client_id)" {
+  if (ctx == NULL || client_id == NULL\n|| host == NULL || port == 0?) then (yes)
+    :LOG_ERR("invalid argument");
+    :return -EINVAL;
+  else (no)
+    :mqtt_client_init(&ctx->client);
+    :evt_cb = mqtt_if_evt_handler;
+    :client_id, protocol_version,\nrx_buf, tx_buf, keepalive setup;
+    :transport = NON_SECURE;
+    :broker = NULL;
+    :return 0;
+  endif
+}
+
+partition "mqtt_if_resolve_broker(ctx)" {
+  if (ctx == NULL || host == NULL\n|| port == 0?) then (yes)
+    :return -EINVAL;
+  else (no)
+    :port string assembly;
+    :getaddrinfo(host, port);
+    if (getaddrinfo error?) then (yes)
+      :return -EAI_FAIL;
+    else (no)
+      if (no result / invalid addr?) then (yes)
+        :return errno;
+      else (no)
+        :IPv4 address to ctx->addr;
+        :ctx->addr_len setup;
+        :LOG_INF("Resolved host to IP:port");
+        :return 0;
+      endif
+    endif
+  endif
+}
+
+partition "mqtt_if_connect(ctx)" {
+  if (ctx == NULL?) then (yes)
+    :return -EINVAL;
+  else (no)
+    if (addr_len == 0?) then (yes)
+      :LOG_ERR("broker address not resolved");
+      :return -EINVAL;
+    else (no)
+      :client.broker = &ctx->addr;
+      :LOG_INF connect debug IP/port;
+      :mqtt_connect(&ctx->client);
+      if (error?) then (yes)
+        :return rc;
+      else (no)
+        :return 0;
+      endif
+    endif
+  endif
+}
+
+partition "mqtt_if_evt_handler(...)" {
+  if (MQTT_EVT_CONNACK?) then (yes)
+    if (accepted?) then (yes)
+      :ctx->is_connected = true;
+      :ctx->is_disconnected = false;
+    else (no)
+      :ctx->is_connected = false;
+      :ctx->is_disconnected = true;
+    endif
+  elseif (MQTT_EVT_DISCONNECT?) then (yes)
+    :ctx->is_connected = false;
+    :ctx->is_disconnected = true;
+  elseif (MQTT_EVT_PUBLISH?) then (yes)
+    :LOG_INF(payload length);
+  else
+    :LOG_DBG(other event);
+  endif
+}
+
+partition "mqtt_if_publish(ctx, topic, payload, len)" {
+  if (invalid argument?) then (yes)
+    :return -EINVAL;
+  else (no)
+    if (not connected?) then (yes)
+      :return -ENOTCONN;
+    else (no)
+      if (invalid socket?) then (yes)
+        :return -ENOTCONN;
+      else (no)
+        :topic length check;
+        :remaining length calculation;
+        :mqtt_encode_remaining_length(...);
+        if (packet too large / encode error?) then (yes)
+          :return errno;
+        else (no)
+          :QoS0 PUBLISH packet assembly;
+          :fixed header + remaining length;
+          :topic length + topic + payload;
+          :mqtt_send_all(sock, tx_buf, total_len);
+          if (send error?) then (yes)
+            :return rc;
+          else (no)
+            :LOG_INF("Published seq payload...");
+            :return 0;
+          endif
+        endif
+      endif
+    endif
+  endif
+}
+
+stop
+@enduml
