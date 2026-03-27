@@ -1,80 +1,126 @@
 @startuml
-title MQTT Thread - Implementation Activity Diagram (TCP 1883)
+title mqtt_thread.c
+
+skinparam backgroundColor transparent
 
 start
+:mqtt_thread_start();
 
-:Init local vars\n(backoff_ms=1000, connected=false);
-:Prepare broker info\n(host=test.mosquitto.org, port=1883);
-:Init mqtt client struct\nmqtt_client_init(&client);
-:Configure client_id, buffers,\ncallbacks (evt_handler);
+if (already started?) then (yes)
+  :LOG_WRN("already running");
+  :return 0;
+  stop
+endif
+
+:k_thread_create(... mqtt_thread_entry ...);
+:thread name = "mqtt";
 
 repeat
-  :Check network ready?\n(optional net_mgmt flag);
-  if (Network ready?) then (yes)
-    :Set transport NON_SECURE\n(plain TCP);
-    :mqtt_connect(&client);
-    if (connect OK?) then (yes)
-      :connected=true;
-      :Reset backoff_ms=1000;
-      
-      while (connected?) is (true)
-        :k_msgq_get(telemetry_msgq,\nsample, timeout=200ms);
-        
-        if (sample received?) then (yes)
-          :Encode payload (JSON)\nfrom sensor_t;
-          
-          :publish_ok = mqtt_publish(QoS0);
-          
-          if (publish_ok?) then (yes)
-            :sample.retry_count = 0\n(optional);
+  if (state == WAIT_WIFI?) then (yes)
+    if (wifi_mgr_is_ready?) then (yes)
+      :state = RESOLVE;
+    else (no)
+      :wifi_mgr_wait_ready(K_FOREVER);
+    endif
+
+  elseif (state == RESOLVE?) then (yes)
+    :mqtt_if_resolve_broker(&ctx);
+    if (DNS OK?) then (yes)
+      :state = CONNECT;
+    else (no)
+      :state = BACKOFF;
+    endif
+
+  elseif (state == CONNECT?) then (yes)
+    if (wifi not ready?) then (yes)
+      :state = WAIT_WIFI;
+    else (no)
+      :k_sleep(5 s);
+      :client_id assembly;
+      :mqtt_if_init(&ctx, client_id);
+      if (init error?) then (yes)
+        :state = BACKOFF;
+      else (no)
+        :ctx.is_connected = false;
+        :ctx.is_disconnected = false;
+        :ctx.client.transport.tcp.sock = -1;
+        :mqtt_if_connect(&ctx);
+
+        if (connect error?) then (yes)
+          :state = BACKOFF;
+        else (no)
+          :poll CONNACK-ra 5 s-ig;
+          if (poll error / timeout?) then (yes)
+            :state = BACKOFF;
           else (no)
-            :sample.retry_count++;
-            if (retry_count < 2?) then (yes)
-              :k_sleep(150ms);
-              :Retry mqtt_publish(QoS0);
-              if (retry OK?) then (yes)
-                :// ok;
-              else (no)
-                :Drop sample;\ninc dropped_publish counter;
-              endif
+            :mqtt_input(&ctx.client);
+            if (ctx.is_connected?) then (yes)
+              :k_sleep(1 s);
+              :state = ONLINE;
+            elseif (ctx.is_disconnected?) then (yes)
+              :state = BACKOFF;
             else (no)
-              :Drop sample;\ninc dropped_publish counter;
+              :state = BACKOFF;
             endif
           endif
-          
-        else (no)
-          :// no sample available;
         endif
-        
-        :mqtt_input(&client);\n(handle incoming packets);
-        :mqtt_live(&client);\n(keepalive maintenance);
-        
-        if (MQTT disconnected?) then (yes)
-          :connected=false;
-        else (no)
-          :continue;
-        endif
-        
-        if (Network lost?) then (yes)
-          :connected=false;
-        else (no)
-        endif
-        
-      endwhile
-      
-      :mqtt_disconnect(&client)\n(best effort);
-      
-    else (no)
-      :connected=false;
+      endif
     endif
-    
-  else (no)
-    :connected=false;
+
+  elseif (state == ONLINE?) then (yes)
+    :atomic_set(g_mqtt_ready, 1);
+    :poll socket 100 ms;
+    if (poll error?) then (yes)
+      if (errno == ETIMEDOUT || EAGAIN?) then (yes)
+        :continue;
+      else (no)
+        :state = BACKOFF;
+      endif
+    endif
+
+    if (poll event?) then (yes)
+      if (POLLHUP/POLLERR/POLLNVAL?) then (yes)
+        :state = BACKOFF;
+      endif
+
+      if (POLLIN?) then (yes)
+        :mqtt_input(&ctx.client);
+        if (error and not EAGAIN?) then (yes)
+          :state = BACKOFF;
+        endif
+      endif
+    endif
+
+    if (ctx disconnected || not connected?) then (yes)
+      :state = BACKOFF;
+    else (no)
+      :mqtt_live(&ctx.client);
+      if (error and not EAGAIN?) then (yes)
+        :state = BACKOFF;
+      else (no)
+        :process_sensor_data();
+      endif
+    endif
+
+    :k_sleep(200 ms);
+
+  else (BACKOFF)
+    :atomic_set(g_mqtt_ready, 0);
+
+    if (mqtt_ctx_connected?) then (yes)
+      :mqtt_if_disconnect(&ctx);
+    else (no)
+      :skip disconnect;
+    endif
+
+    :ctx.is_connected = false;
+    :ctx.is_disconnected = true;
+    :ctx.client.transport.tcp.sock = -1;
+    :k_sleep(MQTT_BACKOFF_MS);
+    :state = WAIT_WIFI;
   endif
 
-  :k_sleep(backoff_ms);
-  :backoff_ms = min(backoff_ms*2, 30000);
+repeat while (1)
 
-repeat while (true)
-
+stop
 @enduml

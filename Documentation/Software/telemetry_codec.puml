@@ -1,40 +1,81 @@
 @startuml
-title telemetry_encode_json() - Activity Diagram
+title telemetry_codec.c
+
+skinparam backgroundColor transparent
 
 start
-:Check inputs\n(sample,out,out_size,out_len);
-if (any invalid?) then (yes)
-  :return E_NULL;
+
+:telemetry_encode_json(sample, json_buffer, buffer_size, out_len);
+
+if (sample == NULL vagy json_buffer == NULL\nvagy out_len == NULL?) then (yes)
+  :return -EINVAL;
   stop
 endif
 
-:pos=0;\nout[0]='\\0';
+if (buffer_size == 0?) then (yes)
+  :return -ENOSPC;
+  stop
+endif
+
+:pos = 0;
+:json_buffer[0] = '\\0';
 
 :append "{";
+if (fault?) then (yes)
+  :return rc;
+  stop
+endif
+
 :append "seq";
+if (fault?) then (yes)
+  :return rc;
+  stop
+endif
+
 :append "uptime_ms";
+if (fault?) then (yes)
+  :return rc;
+  stop
+endif
+
 :append "valid_mask";
+if (fault?) then (yes)
+  :return rc;
+  stop
+endif
 
 if (TEMP valid?) then (yes)
-  :append "temperature_c = float";
-else (no)
-  :append "temperature_c = null";
+  :append "temp";
+  if (fault?) then (yes)
+    :return rc;
+    stop
+  endif
 endif
 
-if (HUM valid?) then (yes)
-  :append "humidity_pct = float";
-else (no)
-  :append "humidity_pct = null";
+if (HUMIDITY valid?) then (yes)
+  :append "humidity";
+  if (fault?) then (yes)
+    :return rc;
+    stop
+  endif
 endif
 
-if (PRESS valid?) then (yes)
-  :append "pressure_hpa = float";
-else (no)
-  :append "pressure_hpa = null";
+if (PRESSURE valid?) then (yes)
+  :append "pressure";
+  if (fault?) then (yes)
+    :return rc;
+    stop
+  endif
 endif
 
 :append "}";
-:set out_len = pos;
-:return OK;
+if (fault?) then (yes)
+  :return rc;
+  stop
+endif
+
+:*out_len = pos;
+:return 0;
+
 stop
 @enduml

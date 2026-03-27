@@ -1,76 +1,72 @@
 @startuml
-skinparam backgroundColor transparent
-title Sensor driver read
+title sensor_driver.c
 
-skinparam monochrome true
-skinparam shadowing false
+skinparam backgroundColor transparent
 
 start
 
-:Input pointer check\n(data != NULL?);
-if (data == NULL) then (yes)
-  :LOG_ERR("data pointer is NULL");
-  :return -EINVAL;
-  stop
-else (no)
-endif
-
-:Initialize data structure\nvalid_mask=0, temp=0, hum=0, press=0;
-
-' --- HTS221 branch ---
-if (device_is_ready(hts_dev)?) then (yes)
-  :LOG_INF("Reading from HTS221 sensor");
-  :ret_hts = sensor_sample_fetch(hts_dev);
-  if (ret_hts != 0) then (yes)
-    :LOG_WRN("Failed to fetch HTS221 sample");
+partition "sensor_driver_init()" {
+  :HTS221 and LPS22HB device request;
+  if (neither are ready?) then (yes)
+    :LOG_ERR("no sensor bindings");
+    :return -ENODEV;
+  elseif (only one is ready?) then (yes)
+    :LOG_WRN("degraded mode");
+    :return SENSOR_DEGRADED;
   else (no)
-    :ret_hts_temp = sensor_channel_get(HTS, AMBIENT_TEMP);
-    if (ret_hts_temp == 0) then (yes)
-      :temperature_c = val1 + val2/1e6;
-      :valid_mask |= SENSOR_TEMP_VALID;
-    else (no)
-      :LOG_WRN("Failed to get temperature");
-    endif
-
-    :ret_hts_hum = sensor_channel_get(HTS, HUMIDITY);
-    if (ret_hts_hum == 0) then (yes)
-      :humidity_pct = val1 + val2/1e6;
-      :valid_mask |= SENSOR_HUMIDITY_VALID;
-    else (no)
-      :LOG_WRN("Failed to get humidity");
-    endif
+    :LOG_INF("initialized successfully");
+    :return SENSOR_OK;
   endif
-else (no)
-  :LOG_WRN("HTS221 device is not ready");
-endif
+}
 
-' --- LPS22HB branch ---
-if (device_is_ready(lps_dev)?) then (yes)
-  :LOG_INF("Reading from LPS22HB sensor");
-  :ret_lps = sensor_sample_fetch(lps_dev);
-  if (ret_lps != 0) then (yes)
-    :LOG_WRN("Failed to fetch LPS22HB sample");
+partition "sensor_driver_read(data)" {
+  if (data == NULL?) then (yes)
+    :return -EINVAL;
+    stop
+  endif
+
+  :resetting data fields;
+  :valid_mask = 0;
+
+  if (HTS221 ready?) then (yes)
+    :sensor_sample_fetch(hts);
+    if (fetch OK?) then (yes)
+      :temperature read;
+      if (success?) then (yes)
+        :temperature_c set;
+        :valid_mask |= SENSOR_TEMP_VALID;
+      endif
+
+      :humidity read;
+      if (success?) then (yes)
+        :humidity_pct set;
+        :valid_mask |= SENSOR_HUMIDITY_VALID;
+      endif
+    endif
   else (no)
-    :ret_lps = sensor_channel_get(LPS, PRESS);
-    if (ret_lps == 0) then (yes)
-      :pressure_hpa = val1 + val2/1e6;
-      :valid_mask |= SENSOR_PRESSURE_VALID;
-    else (no)
-      :LOG_WRN("Failed to get pressure");
-    endif
+    :LOG_WRN("HTS221 not ready");
   endif
-else (no)
-  :LOG_WRN("LPS22HB device is not ready");
-endif
 
-' --- Final decision ---
-if (valid_mask == 0?) then (yes)
-  :LOG_ERR("No valid sensor data");
-  :return -EIO;
-  stop
-else (no)
-  :return 0;
-  stop
-endif
+  if (LPS22HB ready?) then (yes)
+    :sensor_sample_fetch(lps);
+    if (fetch OK?) then (yes)
+      :pressure read;
+      if (success?) then (yes)
+        :pressure_hpa set;
+        :valid_mask |= SENSOR_PRESSURE_VALID;
+      endif
+    endif
+  else (no)
+    :LOG_WRN("LPS22HB not ready");
+  endif
 
+  if (valid_mask == 0?) then (yes)
+    :LOG_ERR("no valid sensor data");
+    :return -EIO;
+  else (no)
+    :return 0;
+  endif
+}
+
+stop
 @enduml

@@ -1,0 +1,91 @@
+@startuml
+title wifi_mgr.c
+
+skinparam backgroundColor transparent
+
+start
+
+:wifi_mgr_start(cfg);
+
+if (cfg == NULL?) then (yes)
+  :return -EINVAL;
+  stop
+endif
+
+if (already started?) then (yes)
+  :return 0;
+  stop
+endif
+
+:Mentés: g_cfg, timeoutok, backoff, state=IDLE;
+:k_event_init(g_evt);
+:k_work_init_delayable(...);
+:net_mgmt callback regisztráció;
+:g_started = true;
+:k_work_schedule(g_connect_work, K_NO_WAIT);
+
+repeat
+  :connect_work_fn();
+  :state = CONNECTING;
+  :request_connect();
+
+  if (request_connect hibás?) then (yes)
+    :LOG_ERR("connect failed");
+    :schedule_retry_locked();
+    :state = BACKOFF;
+    :READY/WIFI/IPV4 event törlés;
+    :ERROR event beállítás;
+    :exponenciális backoff;
+  else (no)
+    :connect timeout indítása;
+    
+    if (NET_EVENT_WIFI_CONNECT_RESULT?) then (yes)
+      if (status == 0?) then (yes)
+        :WIFI_CONNECTED event;
+        :state = WAIT_DHCP;
+        :connect timeout stop;
+        :dhcp timeout start;
+      else (no)
+        :schedule_retry_locked("connect result failed");
+      endif
+    endif
+
+    if (NET_EVENT_IPV4_ADDR_ADD?) then (yes)
+      :IPV4_READY event;
+      if (WIFI_CONNECTED && IPV4_READY?) then (yes)
+        :READY event;
+        :ERROR törlés;
+        :state = READY;
+        :backoff reset;
+        :timeoutok leállítása;
+        :LOG_INF("Wi-Fi READY");
+      endif
+    endif
+
+    if (NET_EVENT_WIFI_DISCONNECT_RESULT?) then (yes)
+      if (ignore_next_disconnect?) then (yes)
+        :flag törlés;
+      else (no)
+        :schedule_retry_locked("disconnect event");
+      endif
+    endif
+
+    if (NET_EVENT_IPV4_ADDR_DEL?) then (yes)
+      :IPV4_READY és READY törlés;
+      if (state == READY?) then (yes)
+        :schedule_retry_locked("ipv4 lost");
+      endif
+    endif
+
+    if (connect timeout?) then (yes)
+      :schedule_retry_locked("connect timeout");
+    endif
+
+    if (dhcp timeout?) then (yes)
+      :schedule_retry_locked("ipv4 timeout");
+    endif
+  endif
+repeat while (manager fut)
+
+stop
+@enduml
