@@ -1,0 +1,66 @@
+@startuml
+title Sensor Telemetry Data Flow
+
+'skinparam backgroundColor transparent
+top to bottom direction
+skinparam shadowing false
+skinparam linetype ortho
+skinparam RectangleRoundCorner 10
+skinparam packageStyle rectangle
+
+package "Physical Sensors" {
+  rectangle "HTS221\nTemperature and Humidity" as HTS
+  rectangle "LPS22HB\nPressure" as LPS
+}
+
+package "Acquisition Layer" {
+  rectangle "sensor_driver.c\nData Acquisition" as SD
+}
+
+package "Sampling Layer" {
+  rectangle "sensor_thread.c\nSample Generation" as ST
+}
+
+queue "Telemetry Queue\nStructured Samples" as Q
+
+package "Communication Layer" {
+  rectangle "mqtt_thread.c\nTransmission Control" as MT
+  rectangle "telemetry_codec.c\nJSON Serialization" as TC
+  rectangle "mqtt_client_if.c\nMQTT Client Interface" as MCI
+}
+
+cloud "MQTT Broker" as BROKER
+
+HTS --> SD : T, RH data
+LPS --> SD : Pressure data
+SD --> ST : Validated data
+ST --> Q : Telemetry sample
+Q --> MT : Sample
+MT --> TC : Serialize
+TC --> MT : JSON payload
+MT --> MCI : Publish request
+MCI --> BROKER : MQTT PUBLISH
+
+' Hidden layout helpers
+HTS -[hidden]-> LPS
+SD -[hidden]-> ST
+Q -[hidden]-> TC
+TC -[hidden]-> MCI
+
+note right of ST
+Structured internal sample
+with measurement values
+and metadata.
+end note
+
+note right of TC
+Serialization is performed
+immediately before transmission.
+end note
+
+note bottom of Q
+Inter-thread transfer uses structured
+internal data objects instead of text.
+end note
+
+@enduml

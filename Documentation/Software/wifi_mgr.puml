@@ -1,7 +1,7 @@
 @startuml
 title wifi_mgr.c
 
-skinparam backgroundColor transparent
+'skinparam backgroundColor transparent
 
 start
 
