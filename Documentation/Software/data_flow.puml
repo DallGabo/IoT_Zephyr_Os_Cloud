@@ -3,11 +3,11 @@ title Sensor Telemetry Data Flow
 
 skinparam backgroundColor transparent
 
-top to bottom direction
+left to right direction
 skinparam shadowing false
-skinparam linetype ortho
 skinparam RectangleRoundCorner 10
 skinparam packageStyle rectangle
+skinparam ArrowFontSize 11
 
 package "Physical Sensors" {
   rectangle "HTS221\nTemperature and Humidity" as HTS
@@ -45,20 +45,20 @@ MCI --> BROKER : MQTT PUBLISH (QoS 0)
 ' Hidden layout helpers
 HTS -[hidden]-> LPS
 SD -[hidden]-> ST
-Q -[hidden]-> TC
-TC -[hidden]-> MCI
+MT -[hidden]-> TC
+MT -[hidden]-> MCI
 
-note right of ST
+note bottom of ST
 Periodic sampling (2000 ms).
 Drops oldest entry if queue full.
 end note
 
-note right of Q
+note bottom of Q
 Decouples sampling from transmission.
 Capacity: 10 samples.
 end note
 
-note right of TC
+note bottom of TC
 Encodes sensor_t to JSON
 immediately before publish.
 end note

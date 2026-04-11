@@ -1,0 +1,65 @@
+@startuml
+title Sensor Telemetry Data Flow
+
+skinparam backgroundColor transparent
+
+top to bottom direction
+skinparam shadowing false
+skinparam RectangleRoundCorner 10
+skinparam packageStyle rectangle
+skinparam ArrowFontSize 11
+
+package "Physical Sensors" {
+  rectangle "HTS221\nTemperature and Humidity" as HTS
+  rectangle "LPS22HB\nPressure" as LPS
+}
+
+package "Acquisition Layer" {
+  rectangle "sensor_driver.c\nData Acquisition" as SD
+}
+
+package "Sampling Layer" {
+  rectangle "sensor_thread.c\nSample Generation" as ST
+}
+
+queue "Telemetry Queue\nStructured Samples" as Q
+
+package "Communication Layer" {
+  rectangle "mqtt_thread.c\nTransmission Control" as MT
+  rectangle "telemetry_codec.c\nJSON Serialization" as TC
+  rectangle "mqtt_client_if.c\nMQTT Client Interface" as MCI
+}
+
+cloud "MQTT Broker" as BROKER
+
+HTS --> SD : T, RH data
+LPS --> SD : Pressure data
+SD --> ST : Validated data
+ST --> Q : sensor_t sample
+Q --> MT : sensor_t sample
+MT --> TC : sensor_t sample
+TC --> MT : JSON string
+MT --> MCI : topic + JSON payload
+MCI --> BROKER : MQTT PUBLISH (QoS 0)
+
+' Hidden layout helpers
+HTS -[hidden]-> LPS
+MT -[hidden]-> TC
+MT -[hidden]-> MCI
+
+note right of ST
+Periodic sampling (2000 ms).
+Drops oldest entry if queue full.
+end note
+
+note right of Q
+Decouples sampling from transmission.
+Capacity: 10 samples.
+end note
+
+note right of TC
+Encodes sensor_t to JSON
+immediately before publish.
+end note
+
+@enduml
