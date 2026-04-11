@@ -11,8 +11,8 @@ typedef struct {
     struct sockaddr_storage addr;
     socklen_t addr_len;
     struct mqtt_client client;
-    uint8_t rx_buf[512];
-    uint8_t tx_buf[512];
+    uint8_t rx_buf[256];
+    uint8_t tx_buf[256];
     bool is_connected; // Set by CONNACK event
     bool is_disconnected; // Set by DISCONNECT event
 } mqtt_client_if_ctx_t;

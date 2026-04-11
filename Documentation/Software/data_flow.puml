@@ -1,12 +1,13 @@
 @startuml
 title Sensor Telemetry Data Flow
 
-'skinparam backgroundColor transparent
-top to bottom direction
+skinparam backgroundColor transparent
+
+left to right direction
 skinparam shadowing false
-skinparam linetype ortho
 skinparam RectangleRoundCorner 10
 skinparam packageStyle rectangle
+skinparam ArrowFontSize 11
 
 package "Physical Sensors" {
   rectangle "HTS221\nTemperature and Humidity" as HTS
@@ -34,33 +35,32 @@ cloud "MQTT Broker" as BROKER
 HTS --> SD : T, RH data
 LPS --> SD : Pressure data
 SD --> ST : Validated data
-ST --> Q : Telemetry sample
-Q --> MT : Sample
-MT --> TC : Serialize
-TC --> MT : JSON payload
-MT --> MCI : Publish request
-MCI --> BROKER : MQTT PUBLISH
+ST --> Q : sensor_t sample
+Q --> MT : sensor_t sample
+MT --> TC : sensor_t sample
+TC --> MT : JSON string
+MT --> MCI : topic + JSON payload
+MCI --> BROKER : MQTT PUBLISH (QoS 0)
 
 ' Hidden layout helpers
 HTS -[hidden]-> LPS
 SD -[hidden]-> ST
-Q -[hidden]-> TC
-TC -[hidden]-> MCI
+MT -[hidden]-> TC
+MT -[hidden]-> MCI
 
-note right of ST
-Structured internal sample
-with measurement values
-and metadata.
-end note
-
-note right of TC
-Serialization is performed
-immediately before transmission.
+note bottom of ST
+Periodic sampling (2000 ms).
+Drops oldest entry if queue full.
 end note
 
 note bottom of Q
-Inter-thread transfer uses structured
-internal data objects instead of text.
+Decouples sampling from transmission.
+Capacity: 10 samples.
+end note
+
+note bottom of TC
+Encodes sensor_t to JSON
+immediately before publish.
 end note
 
 @enduml
