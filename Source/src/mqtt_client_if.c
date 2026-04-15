@@ -6,15 +6,17 @@
 #include <string.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/net/tls_credentials.h>
 
 #include "mqtt_client_if.h"
+#include "iothub_config.h"
+#include "iothub_ca_cert_DER.h"
 
 LOG_MODULE_REGISTER(mqtt_client_if, LOG_LEVEL_INF);
 
 static void mqtt_if_evt_handler(struct mqtt_client *client, const struct mqtt_evt *evt);
 static int mqtt_encode_remaining_length(uint8_t *buf, size_t buf_size, size_t length);
 static int mqtt_send_all(int sock, const uint8_t *buf, size_t len);
-
 static void mqtt_if_evt_handler(struct mqtt_client *client, const struct mqtt_evt *evt)
 {
     mqtt_client_if_ctx_t *ctx = CONTAINER_OF(client, mqtt_client_if_ctx_t, client);
@@ -90,6 +92,22 @@ static int mqtt_send_all(int sock, const uint8_t *buf, size_t len)
     return 0;
 }
 
+int mqtt_if_get_sock(const mqtt_client_if_ctx_t *ctx)
+{
+    if (ctx == NULL) {
+        return -EINVAL;
+    }
+
+#if defined(CONFIG_MQTT_LIB_TLS)
+    if(ctx->client.transport.type == MQTT_TRANSPORT_SECURE)
+    {
+        return ctx->client.transport.tls.sock;
+    }
+#endif
+    
+    return ctx->client.transport.tcp.sock;
+}
+
 int mqtt_if_init(mqtt_client_if_ctx_t *ctx, const char *client_id)
 {
     if (ctx == NULL || client_id == NULL || ctx->host == NULL || ctx->port == 0)
@@ -103,17 +121,52 @@ int mqtt_if_init(mqtt_client_if_ctx_t *ctx, const char *client_id)
     ctx->client.client_id.utf8 = (const uint8_t *)client_id;
     ctx->client.client_id.size = strlen(client_id);
     ctx->client.protocol_version = MQTT_VERSION_3_1_1;
-    ctx->client.transport.type = MQTT_TRANSPORT_NON_SECURE;
     ctx->client.rx_buf = ctx->rx_buf;
     ctx->client.rx_buf_size = sizeof(ctx->rx_buf);
     ctx->client.tx_buf = ctx->tx_buf;
     ctx->client.tx_buf_size = sizeof(ctx->tx_buf);
     ctx->client.keepalive = 30;
     ctx->client.clean_session = 1;
-    ctx->client.user_name = NULL;
-    ctx->client.password = NULL;
     ctx->client.broker = NULL;
+#if defined(CONFIG_MQTT_LIB_TLS)
+    int cred_rc = tls_credential_add(IOTHUB_TLS_SEC_TAG,
+                                     TLS_CREDENTIAL_CA_CERTIFICATE,
+                                     iothub_ca_cert,
+                                     sizeof(iothub_ca_cert));
+    if(cred_rc != 0 && cred_rc != -EEXIST)
+    {
+        LOG_ERR("Failed to add CA cert: %d", cred_rc);
+        return cred_rc;
+    }
+    static sec_tag_t sec_tags[] = { IOTHUB_TLS_SEC_TAG };
+    ctx->client.transport.type = MQTT_TRANSPORT_SECURE;
+    ctx->client.transport.tls.config.peer_verify = TLS_PEER_VERIFY_REQUIRED;
+    ctx->client.transport.tls.config.sec_tag_list = sec_tags;
+    ctx->client.transport.tls.config.sec_tag_count = ARRAY_SIZE(sec_tags);
+    ctx->client.transport.tls.config.hostname = ctx->host;
+#else
+    ctx->client.transport.type = MQTT_TRANSPORT_NON_SECURE;
+#endif
     LOG_DBG("client_id.utf8='%s' size=%d", client_id, (int)ctx->client.client_id.size);
+
+    static struct mqtt_utf8 username_utf8;
+    static struct mqtt_utf8 password_utf8;
+
+    if (ctx->user_name != NULL) {
+        username_utf8.utf8 = (const uint8_t *)ctx->user_name;
+        username_utf8.size = strlen(ctx->user_name);
+        ctx->client.user_name = &username_utf8;
+    } else {
+        ctx->client.user_name = NULL;
+    }
+
+    if (ctx->password != NULL) {
+        password_utf8.utf8 = (const uint8_t *)ctx->password;
+        password_utf8.size = strlen(ctx->password);
+        ctx->client.password = &password_utf8;
+    } else {
+        ctx->client.password = NULL;
+    }
     return 0;
 }
 
@@ -130,7 +183,6 @@ int mqtt_if_connect(mqtt_client_if_ctx_t *ctx)
         return -EINVAL;
     }
 
-    ctx->client.transport.type = MQTT_TRANSPORT_NON_SECURE;
     ctx->client.broker = (struct sockaddr *)&ctx->addr;
 
     struct sockaddr_in *sin = (struct sockaddr_in *)&ctx->addr;
@@ -144,7 +196,7 @@ int mqtt_if_connect(mqtt_client_if_ctx_t *ctx)
     int rc = mqtt_connect(&ctx->client);
     if (rc != 0)
     {
-        LOG_ERR("mqtt_connect failed: %d", rc);
+        LOG_ERR("mqtt_connect failed: %d (errno=%d)", rc, errno);
         return rc;
     }
 
@@ -263,7 +315,7 @@ int mqtt_if_publish(mqtt_client_if_ctx_t *ctx, const char *topic, const void *pa
         return -ENOTCONN;
     }
 
-    if (ctx->client.transport.tcp.sock < 0) {
+    if (mqtt_if_get_sock(ctx) < 0) {
         LOG_ERR("mqtt_if_publish: invalid socket");
         return -ENOTCONN;
     }
@@ -322,7 +374,7 @@ int mqtt_if_publish(mqtt_client_if_ctx_t *ctx, const char *topic, const void *pa
     memcpy(p, payload, payload_len);
     p += payload_len;
 
-    int rc = mqtt_send_all(ctx->client.transport.tcp.sock, ctx->tx_buf, total_len);
+    int rc = mqtt_send_all(mqtt_if_get_sock(ctx), ctx->tx_buf, total_len);
     if (rc != 0) {
         LOG_ERR("mqtt_if_publish raw send failed: %d", rc);
         return rc;
