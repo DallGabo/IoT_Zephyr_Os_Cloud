@@ -5,11 +5,9 @@
 *.o
 *.ko
 *.obj
-*.elf
 
 # Linker output
 *.ilk
-*.map
 *.exp
 
 # Precompiled Headers
@@ -34,7 +32,6 @@
 *.app
 *.i*86
 *.x86_64
-*.hex
 
 # Debug files
 *.dSYM/
@@ -59,6 +56,9 @@ Cloud/.env
 Cloud/credentials.txt
 Cloud/*.pem
 Source/include/wifi_secrets.h
+Source/include/iothub_config.h
+Source/include/iothub_ca_cert.h
+Source/include/iothub_ca_cert_DER.h
 
 # Misc
 Source/src/tcp_probe.c
