@@ -7,6 +7,10 @@ target_include_directories(app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+# mbedTLS heap to SRAM1
+zephyr_linker_sources(SECTIONS boards/mbedtls_heap.ld)
+zephyr_include_directories(boards)
+
 # Compatibility shim: eswifi offload driver uses old ZSOCK_TLS_CREDENTIAL_* names,
 # which were renamed to TLS_CREDENTIAL_* in newer Zephyr. Apply globally so the
 # driver compiles without modifying Zephyr source.

@@ -1,0 +1,3 @@
+config MBEDTLS_HEAP_SECTION_NAME
+    string "mbedTLS heap section name"
+    default ".mbedtls_heap"
