@@ -1,0 +1,43 @@
+@startuml
+left to right direction
+skinparam backgroundColor transparent
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+skinparam rectangle {
+    BorderColor black
+    BackgroundColor transparent
+}
+
+skinparam package {
+    BorderColor black
+    BackgroundColor transparent
+}
+
+skinparam node {
+    BorderColor black
+    BackgroundColor transparent
+}
+
+node " STM32L475 Discovery IoT Node\n<<MQTT Client>>" as Device
+
+package "Telemetry Processing System" {
+
+    rectangle "Azure IoT Hub\n<<Cloud Service>>\nReceives and routes telemetry (MQTT)" as IoTHub
+    
+    rectangle "Azure Virtual Machine\n<<Compute>>\nData forwarding and processing" as VM
+    
+    rectangle "Telegraf\n<<Agent>>\nData collection and forwarding" as Telegraf
+    
+    rectangle "InfluxDB\n<<Time-Series DB>>\nTelemetry storage" as InfluxDB
+    
+    rectangle "Grafana\n<<Visualization>>\nDashboards and monitoring" as Grafana
+}
+
+Device --> IoTHub : MQTT telemetry
+IoTHub --> VM : Message routing
+VM --> Telegraf : Internal pipeline
+Telegraf --> InfluxDB : HTTP write
+InfluxDB --> Grafana : Query (HTTP)
+
+@enduml
