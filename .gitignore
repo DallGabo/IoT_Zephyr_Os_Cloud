@@ -53,3 +53,14 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Cloud secrets
+Cloud/.env
+Cloud/credentials.txt
+Cloud/*.pem
+Source/include/wifi_secrets.h
+
+# Misc
+Source/src/tcp_probe.c
+Source/include/tcp_probe.h
+zephyr_commands.txt

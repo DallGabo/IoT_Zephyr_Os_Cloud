@@ -1,0 +1,39 @@
+@startuml
+title Cloud Stack architektúra
+
+skinparam backgroundColor transparent
+skinparam shadowing false
+skinparam RectangleRoundCorner 10
+skinparam packageStyle rectangle
+skinparam ArrowFontSize 11
+
+top to bottom direction
+
+cloud "Azure IoT Hub\n[managed service]" as IOT_HUB
+
+package "Azure VM B2s — Docker Compose" {
+  rectangle "Telegraf\neventhub_consumer" as TELEGRAF
+  rectangle "InfluxDB 2.x\ntime-series DB\nport: 8086" as INFLUX
+  rectangle "Grafana\ndashboard\nport: 3000" as GRAFANA
+}
+
+rectangle "Böngésző\n[Web Client]" as BROWSER
+
+IOT_HUB --> TELEGRAF : Event Hub endpoint\n(AMQP)
+TELEGRAF --> INFLUX : InfluxDB Line Protocol\n(HTTP)
+INFLUX --> GRAFANA : Flux query
+GRAFANA --> BROWSER : HTTP :3000
+
+note right of TELEGRAF
+telegraf/telegraf.conf
+eventhub_consumer input
+influxdb_v2 output
+end note
+
+note right of INFLUX
+org: thesis
+bucket: telemetry
+measurement: telemetry
+end note
+
+@enduml

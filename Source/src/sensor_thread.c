@@ -5,9 +5,6 @@
 #include "sensor_thread.h"
 #include "sensor_types.h"
 #include "sensor_driver.h"
-/* for devugging during development */
-#include "telemetry_codec.h"
-#include "mqtt_client_if.h"
 
 LOG_MODULE_REGISTER(sensor_thread, LOG_LEVEL_INF);
 K_MSGQ_DEFINE(telemetry_msgq, sizeof(sensor_t), SENSOR_QUEUE_SIZE, 4);
@@ -42,9 +39,8 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
         continue;
     }
 
-    int return_code = 0;
     int rc = 0;
-    
+
     LOG_INF("Sensor thread started (period = %d ms)", SENSOR_THREAD_PERIOD_MS);
 
     while(1)
@@ -58,54 +54,30 @@ static void sensor_thread_entry(void *p1, void *p2, void *p3)
                     .valid_mask = 0u,
                     .retry_count = 0u };
 
-        sample.seq = ++seq; // Increment sequence number for each sample
-        sample.uptime_ms = k_uptime_get_32(); // Capture uptime in milliseconds
+        sample.seq = ++seq;
+        sample.uptime_ms = k_uptime_get_32();
 
-        /* JSON encoding test */
-        char json_buffer[TELEMETRY_JSON_MAX_SIZE];
-        size_t json_len = 0;
-        
-        return_code = sensor_driver_read(&sample);
-        if((return_code == SENSOR_OK) && (sample.valid_mask != 0))
+        rc = sensor_driver_read(&sample);
+        if((rc == SENSOR_OK) && (sample.valid_mask != 0))
         {
-            rc = telemetry_encode_json(&sample, json_buffer, sizeof(json_buffer), &json_len);
-            if(rc == 0)            {
-                LOG_INF("Encoded JSON: %s", json_buffer);
+            rc = k_msgq_put(&telemetry_msgq, &sample, K_NO_WAIT);
+            if(rc == 0)
+            {
+                LOG_INF("Enqueued seq=%u", sample.seq);
+            }
+            else if(rc == -EAGAIN)
+            {
+                LOG_WRN("Queue full, dropping oldest for seq=%u", sample.seq);
+                sensor_t old_sample;
+                if(k_msgq_get(&telemetry_msgq, &old_sample, K_NO_WAIT) == 0)
+                {
+                    k_msgq_put(&telemetry_msgq, &sample, K_NO_WAIT);
+                }
             }
             else
             {
-                LOG_ERR("Failed to encode JSON for sample seq=%u, error code: %d", sample.seq, rc);
+                LOG_ERR("Enqueue failed seq=%u rc=%d", sample.seq, rc);
             }
-            rc = k_msgq_put(&telemetry_msgq, &sample, K_NO_WAIT);
-        }
-        if(rc == 0)
-        {
-            LOG_INF("Enqueued seq=%u", sample.seq);
-        }
-        else if(rc == -EAGAIN)
-        {
-            LOG_WRN("Failed to enqueue sample seq=%u, queue is full, dropping oldest sample", sample.seq);
-            
-            /* Remove oldest sample from queue */
-            sensor_t old_sample;
-            if(k_msgq_get(&telemetry_msgq, &old_sample, K_NO_WAIT) == 0)
-            {
-                LOG_INF("Dropped oldest sample seq=%u", old_sample.seq);
-
-                rc = k_msgq_put(&telemetry_msgq, &sample, K_NO_WAIT);
-                if(rc == 0)
-                {
-                    LOG_INF("Enqueued seq=%u after dropping oldest sample", sample.seq);
-                }
-                else
-                {
-                    LOG_ERR("Failed to enqueue sample seq=%u after dropping oldest sample, error code: %d", sample.seq, rc);
-                }
-            }
-        }
-        else
-        {
-            LOG_ERR("Failed to enqueue sample seq=%u, unknown error code: %d", sample.seq, return_code);
         }
 
         k_sleep(K_MSEC(SENSOR_THREAD_PERIOD_MS));
